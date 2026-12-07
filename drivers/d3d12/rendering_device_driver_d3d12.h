@@ -226,6 +226,9 @@ private:
 			// As many subresources as mipmaps * layers; planes (for depth-stencil) are tracked together.
 			TightLocalVector<D3D12_RESOURCE_STATES> subresource_states; // Used only if not a view.
 			uint32_t last_batch_with_uav_barrier = 0;
+			// [doggo] Created with D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS: promoted implicitly on use and decayed to
+			// COMMON after every submit, so legacy transitions are skipped rather than tracked (see texture_create).
+			bool simultaneous_access = false;
 		};
 
 		ID3D12Resource *resource = nullptr; // Non-null even if not owned.
