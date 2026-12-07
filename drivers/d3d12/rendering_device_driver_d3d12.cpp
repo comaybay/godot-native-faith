@@ -2596,6 +2596,15 @@ RDD::CommandQueueFamilyID RenderingDeviceDriverD3D12::command_queue_family_get(B
 	} else if (p_cmd_queue_family_bits.has_flag(COMMAND_QUEUE_FAMILY_COMPUTE_BIT)) {
 		return CommandQueueFamilyID(D3D12_COMMAND_LIST_TYPE_COMPUTE + 1);
 	} else if (p_cmd_queue_family_bits.has_flag(COMMAND_QUEUE_FAMILY_TRANSFER_BIT)) {
+		// [doggo] Without enhanced barriers, no copy queue: transfers run on a direct queue instead.
+		// A copy queue only accepts resources in COMMON and decays them back to COMMON after each submit, but the
+		// legacy path creates textures in COPY_DEST and tracks one state per resource for every queue, so it cannot
+		// express either. The upload then ran on a resource in the wrong state (debug layer: INCOMPATIBLE_BARRIER_LAYOUT,
+		// 534 times per intro run) and Intel Iris Xe sampled corrupted font atlases while the CPU copy was correct.
+		// Returning no family makes RenderingDevice fall back to the main family, as it does for any driver without one.
+		if (!barrier_capabilities.enhanced_barriers_supported) {
+			return CommandQueueFamilyID();
+		}
 		return CommandQueueFamilyID(D3D12_COMMAND_LIST_TYPE_COPY + 1);
 	} else {
 		return CommandQueueFamilyID();
