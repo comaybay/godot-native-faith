@@ -859,6 +859,11 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 			canvas_group_owner = nullptr;
 			// Backbuffer is dirty now and needs to be re-cleared if another CanvasGroup needs it.
 			backbuffer_cleared = false;
+			// [doggo] It now holds the group, not the screen: a SCREEN_TEXTURE read after this point must copy again.
+			// Without this, every screen-reading item drawn after a group read the group's cleared composite (a
+			// unit's hover ring turned every later laser's screen-blend glow black).
+			material_screen_texture_cached = false;
+			material_screen_texture_mipmaps_cached = false;
 
 			// Tell the renderer to paint this as a canvas group
 			ci->use_canvas_group = true;
