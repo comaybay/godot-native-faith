@@ -2322,7 +2322,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 		}
 	}
 	if (use_depth) {
-		RID depth_framebuffer = _get_depth_framebuffer(p_to_render_target.render_target);
+		RID depth_framebuffer = texture_storage->render_target_get_canvas_depth_framebuffer(p_to_render_target.render_target);
 		if (depth_framebuffer.is_valid()) {
 			framebuffer = depth_framebuffer;
 		} else {
@@ -2405,34 +2405,6 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 
 	state.current_batch_index = 0;
 	state.canvas_instance_batches.clear();
-}
-
-RID RendererCanvasRenderRD::_get_depth_framebuffer(RID p_render_target) {
-	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
-	RID color = texture_storage->render_target_get_rd_texture(p_render_target);
-	if (color.is_null()) {
-		return RID();
-	}
-	DepthTarget &dt = depth_targets[p_render_target];
-	if (dt.color == color && dt.framebuffer.is_valid() && RD::get_singleton()->framebuffer_is_valid(dt.framebuffer)) {
-		return dt.framebuffer;
-	}
-	// The target was resized or re-created: its colour texture is new, and freeing it freed our framebuffer.
-	if (dt.depth.is_valid()) {
-		RD::get_singleton()->free_rid(dt.depth);
-	}
-	RD::TextureFormat color_format = RD::get_singleton()->texture_get_format(color);
-	RD::TextureFormat tf;
-	tf.format = RD::DATA_FORMAT_D32_SFLOAT;
-	tf.width = color_format.width;
-	tf.height = color_format.height;
-	tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-	dt.color = color;
-	dt.depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
-	RD::get_singleton()->set_resource_name(dt.depth, "Canvas depth");
-	Vector<RID> attachments = { color, dt.depth };
-	dt.framebuffer = RD::get_singleton()->framebuffer_create(attachments);
-	return dt.framebuffer;
 }
 
 void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTarget p_render_target, const Transform2D &p_base_transform, Item *&r_current_clip, Light *p_lights, bool &r_batch_broken, bool &r_sdf_used, Batch *&r_current_batch) {
