@@ -34,6 +34,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/paged_allocator.h"
 #include "core/templates/rb_map.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/self_list.h"
 #include "drivers/d3d12/rendering_shader_container_d3d12.h"
 #include "servers/rendering/rendering_device_driver.h"
@@ -226,6 +227,10 @@ private:
 			// As many subresources as mipmaps * layers; planes (for depth-stencil) are tracked together.
 			TightLocalVector<D3D12_RESOURCE_STATES> subresource_states; // Used only if not a view.
 			uint32_t last_batch_with_uav_barrier = 0;
+			// [doggo] Created with D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS (see texture_create). D3D12 decays such a
+			// texture to COMMON after every submit, so subresource_states only holds within the recording that wrote it.
+			bool simultaneous_access = false;
+			uint64_t recording_id = 0;
 		};
 
 		ID3D12Resource *resource = nullptr; // Non-null even if not owned.
@@ -496,6 +501,8 @@ private:
 		uint32_t stencil_reference = 0;
 	};
 
+	SafeNumeric<uint64_t> last_recording_id; // [doggo] Transfer workers begin command buffers on their own threads.
+
 	// Leveraging knowledge of actual usage and D3D12 specifics (namely, command lists from the same allocator
 	// can't be freely begun and ended), an allocator per list works better.
 	struct CommandBufferInfo {
@@ -528,6 +535,7 @@ private:
 		LocalVector<D3D12_RESOURCE_BARRIER> res_barriers;
 		uint32_t res_barriers_count = 0;
 		uint32_t res_barriers_batch = 0;
+		uint64_t recording_id = 0; // [doggo] Unique per command_buffer_begin; see ResourceInfo::States::recording_id.
 
 		CPUDescriptorHeapPool::Allocation uav_alloc;
 		CPUDescriptorHeapPool::Allocation rtv_alloc;

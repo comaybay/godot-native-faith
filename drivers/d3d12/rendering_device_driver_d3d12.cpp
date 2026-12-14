@@ -557,6 +557,13 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 	DEV_ASSERT(p_subresource != UINT32_MAX); // We don't support an "all-resources" command here.
 
 	ResourceInfo::States *res_states = p_resource->states_ptr;
+	if (res_states->simultaneous_access && res_states->recording_id != p_command_buffer->recording_id) {
+		// [doggo] Decayed by the previous submit. Relies on every submit carrying a single command list.
+		for (D3D12_RESOURCE_STATES &state : res_states->subresource_states) {
+			state = D3D12_RESOURCE_STATE_COMMON;
+		}
+		res_states->recording_id = p_command_buffer->recording_id;
+	}
 	D3D12_RESOURCE_STATES *curr_state = &res_states->subresource_states[p_subresource];
 
 	// Transitions can be considered redundant if the current state has all the bits of the new state.
@@ -1478,6 +1485,17 @@ RDD::TextureID RenderingDeviceDriverD3D12::texture_create(const TextureFormat &p
 	if ((p_format.usage_bits & TEXTURE_USAGE_CPU_READ_BIT)) {
 		ERR_FAIL_V_MSG(TextureID(), "CPU readable textures are unsupported on D3D12.");
 	}
+	// [doggo] Without enhanced barriers, a texture the CPU can re-upload is created for simultaneous access. On Intel
+	// Iris Xe (driver 32.0.101.7088) font atlases otherwise lost blocks of glyphs on the GPU while their CPU images
+	// stayed right, with no debug-layer error; Vulkan on the same GPU kept them. Presumably the driver's texture
+	// compression, which this flag rules out: that it is compression was inferred from the damage, not measured.
+	const bool simultaneous_access = !barrier_capabilities.enhanced_barriers_supported &&
+			(p_format.usage_bits & TEXTURE_USAGE_CAN_UPDATE_BIT) &&
+			!(p_format.usage_bits & (TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) &&
+			p_format.samples == TEXTURE_SAMPLES_1;
+	if (simultaneous_access) {
+		resource_desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+	}
 	if ((p_format.usage_bits & TEXTURE_USAGE_VRS_ATTACHMENT_BIT) && (p_format.usage_bits & TEXTURE_USAGE_VRS_FRAGMENT_SHADING_RATE_BIT)) {
 		// For VRS images we can't use the typeless format.
 		resource_desc.Format = DXGI_FORMAT_R8_UINT;
@@ -1531,14 +1549,14 @@ RDD::TextureID RenderingDeviceDriverD3D12::texture_create(const TextureFormat &p
 					IID_PPV_ARGS(main_texture.GetAddressOf()));
 			initial_state = D3D12_RESOURCE_STATE_COMMON;
 		} else {
+			initial_state = simultaneous_access ? D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATE_COPY_DEST;
 			res = allocator->CreateResource(
 					&allocation_desc,
 					(D3D12_RESOURCE_DESC *)&resource_desc,
-					D3D12_RESOURCE_STATE_COPY_DEST,
+					initial_state,
 					clear_value_ptr,
 					allocation.GetAddressOf(),
 					IID_PPV_ARGS(main_texture.GetAddressOf()));
-			initial_state = D3D12_RESOURCE_STATE_COPY_DEST;
 		}
 		ERR_FAIL_COND_V_MSG(!SUCCEEDED(res), TextureID(), "CreateResource failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
 		texture = main_texture.Get();
@@ -1621,6 +1639,7 @@ RDD::TextureID RenderingDeviceDriverD3D12::texture_create(const TextureFormat &p
 	for (uint32_t i = 0; i < tex_info->owner_info.states.subresource_states.size(); i++) {
 		tex_info->owner_info.states.subresource_states[i] = initial_state;
 	}
+	tex_info->owner_info.states.simultaneous_access = simultaneous_access;
 	tex_info->states_ptr = &tex_info->owner_info.states;
 	tex_info->format = p_format.format;
 	GODOT_GCC_WARNING_PUSH_AND_IGNORE("-Wstrict-aliasing")
@@ -2786,7 +2805,8 @@ RDD::CommandBufferID RenderingDeviceDriverD3D12::command_buffer_create(CommandPo
 }
 
 bool RenderingDeviceDriverD3D12::command_buffer_begin(CommandBufferID p_cmd_buffer) {
-	const CommandBufferInfo *cmd_buf_info = (const CommandBufferInfo *)p_cmd_buffer.id;
+	CommandBufferInfo *cmd_buf_info = (CommandBufferInfo *)p_cmd_buffer.id;
+	cmd_buf_info->recording_id = last_recording_id.increment();
 	HRESULT res = cmd_buf_info->cmd_allocator->Reset();
 	ERR_FAIL_COND_V_MSG(!SUCCEEDED(res), false, "Reset failed with error " + vformat("0x%08ux", (uint64_t)res) + ".");
 	res = cmd_buf_info->cmd_list->Reset(cmd_buf_info->cmd_allocator.Get(), nullptr);
