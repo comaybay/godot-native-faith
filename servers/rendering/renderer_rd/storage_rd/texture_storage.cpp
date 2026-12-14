@@ -4454,6 +4454,13 @@ void TextureStorage::_clear_render_target(RenderTarget *rt) {
 		rt->backbuffer_uniform_set = RID(); //chain deleted
 	}
 
+	if (rt->canvas_depth.is_valid()) {
+		RD::get_singleton()->free_rid(rt->canvas_depth);
+		rt->canvas_depth = RID();
+		rt->canvas_depth_fb = RID(); //chain deleted
+		rt->canvas_depth_color = RID();
+	}
+
 	_render_target_clear_sdf(rt);
 
 	rt->color = RID();
@@ -4963,6 +4970,35 @@ RID TextureStorage::render_target_get_rd_backbuffer_framebuffer(RID p_render_tar
 	}
 
 	return rt->backbuffer_fb;
+}
+
+RID TextureStorage::render_target_get_canvas_depth_framebuffer(RID p_render_target) {
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL_V(rt, RID());
+
+	const RID color = render_target_get_rd_texture(p_render_target);
+	if (color.is_null()) {
+		return RID();
+	}
+	if (rt->canvas_depth_color == color && rt->canvas_depth_fb.is_valid() && RD::get_singleton()->framebuffer_is_valid(rt->canvas_depth_fb)) {
+		return rt->canvas_depth_fb;
+	}
+	// An overridden colour changes without _clear_render_target, and its size may differ.
+	if (rt->canvas_depth.is_valid()) {
+		RD::get_singleton()->free_rid(rt->canvas_depth);
+	}
+	const RD::TextureFormat color_format = RD::get_singleton()->texture_get_format(color);
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_D32_SFLOAT;
+	tf.width = color_format.width;
+	tf.height = color_format.height;
+	tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	rt->canvas_depth_color = color;
+	rt->canvas_depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
+	RD::get_singleton()->set_resource_name(rt->canvas_depth, "Canvas depth");
+	Vector<RID> attachments = { color, rt->canvas_depth };
+	rt->canvas_depth_fb = RD::get_singleton()->framebuffer_create(attachments);
+	return rt->canvas_depth_fb;
 }
 
 void TextureStorage::render_target_request_clear(RID p_render_target, const Color &p_clear_color) {

@@ -699,17 +699,10 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 	void _record_item_commands(const Item *p_item, RenderTarget p_render_target, const Transform2D &p_base_transform, Item *&r_current_clip, Light *p_lights, bool &r_batch_broken, bool &r_sdf_used, Batch *&r_current_batch);
 	void _render_batch(RD::DrawListID p_draw_list, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, const Batch *p_batch, RenderingServerTypes::RenderInfo *r_render_info = nullptr, DepthMode p_depth_mode = DEPTH_MODE_NONE);
 
-	// [doggo] Canvas depth: one D32F buffer per render target, and a framebuffer pairing it with the target's colour.
-	struct DepthTarget {
-		RID color;
-		RID depth;
-		RID framebuffer;
-	};
-	HashMap<RID, DepthTarget> depth_targets;
+	// [doggo] Canvas depth. The buffer itself belongs to the render target (TextureStorage).
 	uint32_t depth_next_index = 1; // painter's index of the next multimesh instance in the pass being recorded
 	// Past it a multimesh draws without depth (correct, just not culled): (k + 0.5) * 2^-23 must stay exact in D32F.
 	static constexpr uint32_t DEPTH_INDEX_LIMIT = 1u << 22;
-	RID _get_depth_framebuffer(RID p_render_target);
 	void _prepare_batch_texture_info(RID p_texture, TextureState &p_state, TextureInfo *p_info);
 
 	// non-UMA

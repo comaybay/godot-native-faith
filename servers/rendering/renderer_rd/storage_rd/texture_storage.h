@@ -429,6 +429,11 @@ private:
 
 		Vector<RID> backbuffer_mipmaps;
 
+		// [doggo] Canvas depth: a D32F buffer and the framebuffer pairing it with canvas_depth_color, made on first use.
+		RID canvas_depth;
+		RID canvas_depth_fb;
+		RID canvas_depth_color;
+
 		RID framebuffer_uniform_set;
 		RID backbuffer_uniform_set;
 
@@ -932,6 +937,7 @@ public:
 	RID render_target_get_rd_texture_msaa(RID p_render_target);
 	RID render_target_get_rd_backbuffer(RID p_render_target);
 	RID render_target_get_rd_backbuffer_framebuffer(RID p_render_target);
+	RID render_target_get_canvas_depth_framebuffer(RID p_render_target);
 
 	RID render_target_get_framebuffer_uniform_set(RID p_render_target);
 	RID render_target_get_backbuffer_uniform_set(RID p_render_target);
