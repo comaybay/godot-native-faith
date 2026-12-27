@@ -459,6 +459,7 @@ public:
 	FUNC1RC(RID, multimesh_get_buffer_rd_rid, RID)
 	FUNC2(multimesh_set_compact_2d, RID, bool)
 	FUNC1RC(bool, multimesh_is_compact_2d, RID)
+	FUNC3(multimeshes_set_shared_instances, const Vector<int64_t> &, RID, const Vector<int32_t> &)
 	FUNC1RC(Vector<float>, multimesh_get_buffer, RID)
 
 	FUNC3(multimesh_set_buffer_interpolated, RID, const Vector<float> &, const Vector<float> &)

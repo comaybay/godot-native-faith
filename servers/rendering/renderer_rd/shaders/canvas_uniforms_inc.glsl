@@ -61,9 +61,9 @@ layout(push_constant, std430) uniform Params {
 	vec2 color_texture_pixel_size;
 
 	uint depth_count;
+	uint first_instance; // [doggo] the first instance of a multimesh's window of transforms.data
 	uint pad1;
 	uint pad2;
-	uint pad3;
 #ifdef USE_ATTRIBUTES
 	// Particles and meshes
 	vec2 world_x;

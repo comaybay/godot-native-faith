@@ -233,6 +233,9 @@ private:
 		bool uses_colors = false;
 		bool uses_custom_data = false;
 		bool compact_2d = false; // [doggo] see RenderingServer::multimesh_set_compact_2d
+		// [doggo] Valid: the 2D instances drawn are this buffer's, from shared_first on, and `buffer` below is not read.
+		RID shared_buffer;
+		uint32_t shared_first = 0;
 		int visible_instances = -1;
 		AABB aabb;
 		AABB custom_aabb;
@@ -267,6 +270,10 @@ private:
 	};
 
 	mutable RID_Owner<MultiMesh, true> multimesh_owner;
+
+	// [doggo] One transforms uniform set per shared instance buffer, so every window of it binds the same set.
+	mutable HashMap<RID, RID> shared_instances_2d_uniform_sets;
+	RID _shared_instances_get_2d_uniform_set(RID p_buffer, RID p_shader, uint32_t p_set) const;
 
 	MultiMesh *multimesh_dirty_list = nullptr;
 
@@ -720,6 +727,13 @@ public:
 	}
 
 	virtual void multimesh_set_compact_2d(RID p_multimesh, bool p_enable) override;
+	virtual void multimeshes_set_shared_instances(const Vector<int64_t> &p_multimeshes, RID p_buffer, const Vector<int32_t> &p_first) override;
+	_FORCE_INLINE_ RID multimesh_get_shared_buffer(RID p_multimesh, uint32_t &r_first) const {
+		const MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
+		ERR_FAIL_NULL_V(multimesh, RID());
+		r_first = multimesh->shared_first;
+		return multimesh->shared_buffer;
+	}
 	_FORCE_INLINE_ virtual bool multimesh_is_compact_2d(RID p_multimesh) const override {
 		MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 		ERR_FAIL_NULL_V(multimesh, false);
@@ -766,6 +780,9 @@ public:
 		MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 		if (multimesh == nullptr) {
 			return RID();
+		}
+		if (multimesh->shared_buffer.is_valid()) {
+			return _shared_instances_get_2d_uniform_set(multimesh->shared_buffer, p_shader, p_set);
 		}
 		if (!multimesh->uniform_set_2d.is_valid()) {
 			if (!multimesh->buffer.is_valid()) {

@@ -1658,6 +1658,46 @@ void MeshStorage::multimesh_set_compact_2d(RID p_multimesh, bool p_enable) {
 	multimesh->compact_2d = p_enable;
 }
 
+void MeshStorage::multimeshes_set_shared_instances(const Vector<int64_t> &p_multimeshes, RID p_buffer, const Vector<int32_t> &p_first) {
+	ERR_FAIL_COND(p_buffer.is_valid() && p_first.size() != p_multimeshes.size());
+	for (int i = 0; i < p_multimeshes.size(); i++) {
+		MultiMesh *multimesh = multimesh_owner.get_or_null(RID::from_uint64(p_multimeshes[i]));
+		ERR_CONTINUE(multimesh == nullptr);
+		ERR_CONTINUE_MSG(multimesh->xform_format != RSE::MULTIMESH_TRANSFORM_2D, "Shared instances: only for a 2D multimesh.");
+		ERR_CONTINUE(p_buffer.is_valid() && p_first[i] < 0);
+		multimesh->shared_buffer = p_buffer;
+		multimesh->shared_first = p_buffer.is_valid() ? p_first[i] : 0;
+	}
+}
+
+RID MeshStorage::_shared_instances_get_2d_uniform_set(RID p_buffer, RID p_shader, uint32_t p_set) const {
+	RID *found = shared_instances_2d_uniform_sets.getptr(p_buffer);
+	if (found != nullptr && RD::get_singleton()->uniform_set_is_valid(*found)) {
+		return *found;
+	}
+	// [doggo] A set dies with its buffer, and a buffer is only replaced when it grows: drop the dead ones here.
+	LocalVector<RID> dead;
+	for (const KeyValue<RID, RID> &E : shared_instances_2d_uniform_sets) {
+		if (!RD::get_singleton()->uniform_set_is_valid(E.value)) {
+			dead.push_back(E.key);
+		}
+	}
+	for (const RID &buffer : dead) {
+		shared_instances_2d_uniform_sets.erase(buffer);
+	}
+	Vector<RD::Uniform> uniforms;
+	RD::Uniform u;
+	u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+	u.binding = 0;
+	u.append_id(p_buffer);
+	uniforms.push_back(u);
+	const RID set = RD::get_singleton()->uniform_set_create(uniforms, p_shader, p_set);
+	if (set.is_valid()) {
+		shared_instances_2d_uniform_sets[p_buffer] = set;
+	}
+	return set;
+}
+
 void MeshStorage::_multimesh_enable_motion_vectors(MultiMesh *multimesh) {
 	if (multimesh->motion_vectors_enabled) {
 		return;
@@ -2234,6 +2274,18 @@ RID MeshStorage::_multimesh_get_buffer_rd_rid(RID p_multimesh) const {
 Vector<float> MeshStorage::_multimesh_get_buffer(RID p_multimesh) const {
 	MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 	ERR_FAIL_NULL_V(multimesh, Vector<float>());
+	if (multimesh->shared_buffer.is_valid()) {
+		// [doggo] What is drawn: the window. Instances past the visible ones belong to its neighbors, so they read 0.
+		Vector<float> ret;
+		ret.resize_initialized(multimesh->instances * multimesh->stride_cache);
+		const uint32_t drawn = multimesh->visible_instances >= 0 ? multimesh->visible_instances : multimesh->instances;
+		if (drawn > 0) {
+			const uint32_t stride = multimesh->stride_cache * sizeof(float);
+			const Vector<uint8_t> window = RD::get_singleton()->buffer_get_data(multimesh->shared_buffer, multimesh->shared_first * stride, drawn * stride);
+			memcpy(ret.ptrw(), window.ptr(), window.size());
+		}
+		return ret;
+	}
 	if (multimesh->buffer.is_null()) {
 		return Vector<float>();
 	} else {

@@ -254,7 +254,7 @@ void main() {
 		// [doggo] Compact 2D instance, one vec4: x, y, (snorm12 cos | snorm12 sin << 12 | unorm8 alpha << 24),
 		// half2 (scale x, scale y). Builds the same model matrix the 8-float path does for rotation * scale + origin.
 		// Rotation gave up 4 bits per component so the scale could have two axes in the same 16 bytes.
-		vec4 d = transforms.data[instance_index];
+		vec4 d = transforms.data[params.first_instance + instance_index];
 		uint rca = floatBitsToUint(d.z);
 		vec2 cs = clamp(vec2(float(bitfieldExtract(int(rca), 0, 12)), float(bitfieldExtract(int(rca), 12, 12))) / 2047.0, -1.0, 1.0);
 		vec2 sxy = unpackHalf2x16(floatBitsToUint(d.w));
@@ -264,7 +264,7 @@ void main() {
 	} else if (instancing == 1) {
 		uint stride = 2 + bitfieldExtract(params.batch_flags, BATCH_FLAGS_INSTANCING_HAS_COLORS_SHIFT, 1) + bitfieldExtract(params.batch_flags, BATCH_FLAGS_INSTANCING_HAS_CUSTOM_DATA_SHIFT, 1);
 
-		uint offset = stride * instance_index;
+		uint offset = stride * (params.first_instance + instance_index);
 
 		mat4 matrix = mat4(transforms.data[offset + 0], transforms.data[offset + 1], vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 		offset += 2;

@@ -2816,6 +2816,8 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 				r_current_batch->flags = 0;
 				r_current_batch->use_msdf = false;
 				r_current_batch->use_lcd = false;
+				r_current_batch->shared_instances = RID();
+				r_current_batch->first_instance = 0;
 
 				InstanceData *instance_data = nullptr;
 
@@ -2869,6 +2871,7 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 					if (mesh_storage->multimesh_is_compact_2d(mm->multimesh)) {
 						r_current_batch->flags |= BATCH_FLAGS_INSTANCING_COMPACT_2D;
 					}
+					r_current_batch->shared_instances = mesh_storage->multimesh_get_shared_buffer(multimesh, r_current_batch->first_instance);
 					if (depth_next_index + r_current_batch->mesh_instance_count < DEPTH_INDEX_LIMIT) {
 						r_current_batch->uses_depth = true;
 						r_current_batch->depth_base = depth_next_index;
@@ -2928,6 +2931,10 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 				instance_data->modulation[1] = modulated.g;
 				instance_data->modulation[2] = modulated.b;
 				instance_data->modulation[3] = modulated.a;
+
+				if (_try_merge_shared_instances()) {
+					r_current_batch = &state.canvas_instance_batches[state.current_batch_index];
+				}
 			} break;
 
 			case Item::Command::TYPE_TRANSFORM: {
@@ -3363,10 +3370,40 @@ RendererCanvasRenderRD::Batch *RendererCanvasRenderRD::_new_batch(bool &r_batch_
 	new_batch.instance_count = 0;
 	new_batch.start = state.instance_data_index;
 	new_batch.uses_depth = false;
+	new_batch.shared_instances = RID();
+	new_batch.first_instance = 0;
 	memset(&new_batch.push_data, 0, sizeof(new_batch.push_data));
 	state.current_batch_index++;
 	state.canvas_instance_batches.push_back(new_batch);
 	return &state.canvas_instance_batches[state.current_batch_index];
+}
+
+// [doggo] Two multimeshes drawn one after the other from neighboring windows of one shared instance buffer are one draw,
+// when nothing else about them differs: the instances run on from one window into the next, so the order is the same.
+bool RendererCanvasRenderRD::_try_merge_shared_instances() {
+	if (state.current_batch_index == 0) {
+		return false;
+	}
+	const Batch &batch = state.canvas_instance_batches[state.current_batch_index];
+	Batch &previous = state.canvas_instance_batches[state.current_batch_index - 1];
+	if (batch.shared_instances.is_null() || previous.command_type != Item::Command::TYPE_MULTIMESH || previous.instance_count == 0 ||
+			batch.shared_instances != previous.shared_instances || batch.first_instance != previous.first_instance + previous.mesh_instance_count) {
+		return false;
+	}
+	if (batch.clip != previous.clip || batch.material != previous.material || batch.tex_info != previous.tex_info || batch.flags != previous.flags ||
+			batch.use_lighting != previous.use_lighting || batch.uses_depth != previous.uses_depth ||
+			memcmp(&batch.push_data, &previous.push_data, sizeof(InstanceData)) != 0) {
+		return false;
+	}
+	const RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
+	if (mesh_storage->multimesh_get_mesh(static_cast<const Item::CommandMultiMesh *>(batch.command)->multimesh) !=
+			mesh_storage->multimesh_get_mesh(static_cast<const Item::CommandMultiMesh *>(previous.command)->multimesh)) {
+		return false;
+	}
+	previous.mesh_instance_count += batch.mesh_instance_count;
+	state.current_batch_index--;
+	state.canvas_instance_batches.resize(state.current_batch_index + 1);
+	return true;
 }
 
 void RendererCanvasRenderRD::_add_to_batch(bool &r_batch_broken, Batch *&r_current_batch) {

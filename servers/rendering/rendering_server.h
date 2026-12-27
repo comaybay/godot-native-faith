@@ -289,6 +289,8 @@ public:
 	// [doggo] Compact 2D instances: 4 floats each (x, y, snorm12 cos/sin + unorm8 alpha, half2 scale x/y). Set before allocating.
 	virtual void multimesh_set_compact_2d(RID p_multimesh, bool p_enable) = 0;
 	virtual bool multimesh_is_compact_2d(RID p_multimesh) const = 0;
+	// [doggo] Shared instances: multimesh i draws the window of p_buffer that starts at instance p_first[i], not a buffer of its own.
+	virtual void multimeshes_set_shared_instances(const Vector<int64_t> &p_multimeshes, RID p_buffer, const Vector<int32_t> &p_first) = 0;
 	virtual Vector<float> multimesh_get_buffer(RID p_multimesh) const = 0;
 
 	// Interpolation.

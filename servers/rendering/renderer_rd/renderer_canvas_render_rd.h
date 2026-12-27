@@ -404,7 +404,8 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 		float color_texture_pixel_size[2];
 
 		uint32_t depth_count; // [doggo] instances drawn, to walk them back to front (BATCH_FLAGS_DEPTH_PREPASS)
-		uint32_t pad1[3];
+		uint32_t first_instance; // [doggo] where a multimesh's window of its instance buffer starts
+		uint32_t pad1[2];
 	};
 
 	struct PushConstantAttributes {
@@ -562,6 +563,8 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 		bool has_blend = false;
 		bool uses_depth = false; // [doggo] a 2D multimesh: its instances own [depth_base, depth_base + count)
 		uint32_t depth_base = 0;
+		RID shared_instances; // [doggo] a multimesh drawing a window of this buffer (RenderingServer::multimeshes_set_shared_instances)
+		uint32_t first_instance = 0;
 
 		// batch-specific data
 		union {
@@ -578,7 +581,8 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 			pc.batch_flags = tex_info->flags | flags;
 			pc.depth_base = 0;
 			pc.depth_count = 0;
-			pc.pad1[0] = pc.pad1[1] = pc.pad1[2] = 0;
+			pc.first_instance = first_instance;
+			pc.pad1[0] = pc.pad1[1] = 0;
 
 			pc.msdf[0] = msdf_pix_range;
 			pc.msdf[1] = msdf_outline;
@@ -708,6 +712,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 	// non-UMA
 	InstanceData *new_instance_data(Batch &p_current_batch, const InstanceData &template_instance, bool p_use_push_data = false);
 	[[nodiscard]] Batch *_new_batch(bool &r_batch_broken);
+	bool _try_merge_shared_instances();
 	void _add_to_batch(bool &r_batch_broken, Batch *&r_current_batch);
 	void _allocate_instance_buffer();
 
