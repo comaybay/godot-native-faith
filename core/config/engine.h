@@ -61,6 +61,7 @@ private:
 	uint64_t _frame_ticks = 0;
 	double _process_step = 0;
 	double _physics_step = 0;
+	double _scaled_physics_step = 0;
 
 	int ips = 60;
 	int user_ips = 60;
@@ -141,6 +142,10 @@ public:
 	bool is_in_physics_frame() const { return _in_physics; }
 	uint64_t get_frame_ticks() const { return _frame_ticks; }
 	double get_process_step() const { return _process_step; }
+	// Takes the length of the current physics step from the time scale and the tick rate as they are now. The two are read
+	// together, as a game speed changes both. Everything that steps physics uses the result, so all of it agrees.
+	void update_physics_step();
+	double get_scaled_physics_step() const { return _scaled_physics_step; }
 	// [doggo] The unscaled step for the frame kind being processed. A physics-tick clock stepped by the DRAWN frame's
 	// delta ran at ticks/fps speed (a quarter at 240 Hz drawn, 60 Hz ticks) and stuttered on 0- or 2-tick frames.
 	double get_unscaled_step(bool p_physics) const { return p_physics ? _physics_step : _process_step; }

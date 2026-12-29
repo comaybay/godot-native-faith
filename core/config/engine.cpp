@@ -133,6 +133,11 @@ uint32_t Engine::get_frame_delay() const {
 	return _frame_delay;
 }
 
+void Engine::update_physics_step() {
+	_physics_step = 1.0 / get_user_physics_ticks_per_second();
+	_scaled_physics_step = _physics_step * get_effective_time_scale();
+}
+
 void Engine::set_time_scale(double p_scale) {
 	_game_time_scale = p_scale;
 	_update_time_scale();

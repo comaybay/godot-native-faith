@@ -649,6 +649,14 @@ bool SceneTree::physics_process(double p_time) {
 
 	emit_signal(SNAME("physics_frame"));
 
+	// A listener may have changed the time scale or the tick rate. This step's nodes must run on the change, as they
+	// would had it come in the idle frame before. Outside Main's loop, the caller's time is the one to use.
+	if (Engine::get_singleton()->is_in_physics_frame()) {
+		Engine::get_singleton()->update_physics_step();
+		p_time = Engine::get_singleton()->get_scaled_physics_step();
+		physics_process_time = p_time;
+	}
+
 #if !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	call_group(SNAME("_picking_viewports"), SNAME("_process_picking"));
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
