@@ -168,8 +168,19 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 
 		bool mismatch = false;
 
-		for (const String &part : parts) {
+		for (int i = 0; i < parts.size(); i++) {
+			const String &part = parts[i];
 			working_path = working_path + "\\" + part;
+
+			// Opens share a few folders, and asking the disk for each of them again was most of what an open cost.
+			const bool is_folder = i < parts.size() - 1;
+			if (is_folder && !mismatch) {
+				MutexLock lock(case_checked_folders_mutex);
+				if (case_checked_folders.has(working_path)) {
+					proper_path = proper_path.path_join(part);
+					continue;
+				}
+			}
 
 			HANDLE fnd = FindFirstFileW((LPCWSTR)(working_path.utf16().get_data()), &d);
 			if (fnd == INVALID_HANDLE_VALUE) {
@@ -183,6 +194,11 @@ Error FileAccessWindows::open_internal(const String &p_path, int p_mode_flags) {
 
 			if (!mismatch) {
 				mismatch = (part != fname && part.findn(fname) == 0);
+			}
+
+			if (is_folder && part == fname) {
+				MutexLock lock(case_checked_folders_mutex);
+				case_checked_folders.insert(working_path);
 			}
 
 			proper_path = proper_path.path_join(fname);
@@ -690,6 +706,10 @@ FileAccessWindows::~FileAccessWindows() {
 }
 
 HashSet<String> FileAccessWindows::invalid_files;
+#ifdef TOOLS_ENABLED
+HashSet<String> FileAccessWindows::case_checked_folders;
+BinaryMutex FileAccessWindows::case_checked_folders_mutex;
+#endif
 
 void FileAccessWindows::initialize() {
 	static const char *reserved_files[]{
@@ -707,6 +727,9 @@ void FileAccessWindows::initialize() {
 
 void FileAccessWindows::finalize() {
 	invalid_files.clear();
+#ifdef TOOLS_ENABLED
+	case_checked_folders.clear();
+#endif
 }
 
 #endif // WINDOWS_ENABLED

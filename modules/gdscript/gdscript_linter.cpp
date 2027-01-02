@@ -86,29 +86,41 @@ struct OnreadyWithCast final {
 
 // Infrastructure ===================================================================
 
-template <typename T>
-void _FORCE_INLINE_ validated(const GDScriptParser::Node *p_node, GDScriptParser &p_sink, GDScriptLinter::Callback<T> *p_callback) {
-	const T *casted = dynamic_cast<const T *>(p_node);
-	if (casted) {
-		p_callback(casted, p_sink);
+static void check_node(const GDScriptParser::Node *p_node, GDScriptParser &p_sink) {
+	switch (p_node->type) {
+		case GDScriptParser::Node::CLASS:
+			ConfusableIdentifier::check_class(static_cast<const GDScriptParser::ClassNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::CONSTANT:
+			ConfusableIdentifier::check_assignable(static_cast<const GDScriptParser::ConstantNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::ENUM:
+			ConfusableIdentifier::check_enum(static_cast<const GDScriptParser::EnumNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::FOR:
+			ConfusableIdentifier::check_for(static_cast<const GDScriptParser::ForNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::FUNCTION:
+			ConfusableIdentifier::check_function(static_cast<const GDScriptParser::FunctionNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::PARAMETER:
+			ConfusableIdentifier::check_assignable(static_cast<const GDScriptParser::ParameterNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::PATTERN:
+			ConfusableIdentifier::check_pattern(static_cast<const GDScriptParser::PatternNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::SIGNAL:
+			ConfusableIdentifier::check_signal(static_cast<const GDScriptParser::SignalNode *>(p_node), p_sink);
+			break;
+		case GDScriptParser::Node::VARIABLE: {
+			const GDScriptParser::VariableNode *variable = static_cast<const GDScriptParser::VariableNode *>(p_node);
+			ConfusableIdentifier::check_assignable(variable, p_sink);
+			OnreadyWithCast::check_variable(variable, p_sink);
+		} break;
+		default:
+			break;
 	}
 }
-
-#define LINTER_CHECK(m_method) [](const GDScriptParser::Node *p_node, GDScriptParser &p_sink) { validated(p_node, p_sink, &m_method); }
-
-constexpr GDScriptLinter::CallbackWithValidation *const GDScriptLinter::checks[] = {
-	LINTER_CHECK(ConfusableIdentifier::check_assignable),
-	LINTER_CHECK(ConfusableIdentifier::check_class),
-	LINTER_CHECK(ConfusableIdentifier::check_enum),
-	LINTER_CHECK(ConfusableIdentifier::check_for),
-	LINTER_CHECK(ConfusableIdentifier::check_function),
-	LINTER_CHECK(ConfusableIdentifier::check_pattern),
-	LINTER_CHECK(ConfusableIdentifier::check_signal),
-
-	LINTER_CHECK(OnreadyWithCast::check_variable),
-};
-
-#undef LINTER_CHECK
 
 Error GDScriptLinter::lint() {
 	// We use the fact that all nodes form a linked list for memory management purposes to iterate all nodes without actually walking the tree.
@@ -120,9 +132,7 @@ Error GDScriptLinter::lint() {
 			// We shouldn't analyze those nodes directly, since suppressing them with `@warning_ignore` would be impossible.
 			continue;
 		}
-		for (CallbackWithValidation *check : checks) {
-			check(curr, *tree);
-		}
+		check_node(curr, *tree);
 	}
 
 	tree->apply_pending_warnings();

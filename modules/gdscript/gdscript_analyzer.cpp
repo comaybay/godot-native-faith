@@ -133,6 +133,11 @@ static GDScriptParser::DataType make_script_meta_type(const Ref<Script> &p_scrip
 
 // In enum types, native_type is used to store the class (native or otherwise) that the enum belongs to.
 // This disambiguates between similarly named enums in base classes or outer classes
+// ResourceLoader::get_resource_type() would look for a `.import` beside the script first, for every use of an autoload.
+static bool is_gdscript_path(const String &p_path) {
+	return ResourceUID::ensure_path(p_path).has_extension(GDScriptLanguage::get_singleton()->get_extension());
+}
+
 static GDScriptParser::DataType make_enum_type(const StringName &p_enum_name, const String &p_base_name, const bool p_meta = false) {
 	GDScriptParser::DataType type;
 	type.type_source = GDScriptParser::DataType::ANNOTATED_EXPLICIT;
@@ -215,11 +220,7 @@ static GDScriptParser::DataType make_global_enum_type(const StringName &p_enum_n
 		type.is_pseudo_type = true;
 	}
 
-	HashMap<StringName, int64_t> enum_values;
-	CoreConstants::get_enum_values(type.native_type, &enum_values);
-	for (const KeyValue<StringName, int64_t> &element : enum_values) {
-		type.enum_values[element.key] = element.value;
-	}
+	CoreConstants::get_enum_values(type.native_type, &type.enum_values);
 
 	return type;
 }
@@ -835,7 +836,9 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
 		} else if (ProjectSettings::get_singleton()->has_autoload(first) && ProjectSettings::get_singleton()->get_autoload(first).is_singleton) {
 			const ProjectSettings::AutoloadInfo &autoload = ProjectSettings::get_singleton()->get_autoload(first);
 			String script_path;
-			if (ResourceLoader::get_resource_type(autoload.path) == "PackedScene") {
+			if (is_gdscript_path(autoload.path)) {
+				script_path = autoload.path;
+			} else if (ResourceLoader::get_resource_type(autoload.path) == "PackedScene") {
 				// Try to get script from scene if possible.
 				if (GDScriptLanguage::get_singleton()->has_any_global_constant(autoload.name)) {
 					Variant constant = GDScriptLanguage::get_singleton()->get_any_global_constant(autoload.name);
@@ -847,8 +850,6 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
 						}
 					}
 				}
-			} else if (ResourceLoader::get_resource_type(autoload.path) == "GDScript") {
-				script_path = autoload.path;
 			}
 			if (script_path.is_empty()) {
 				return bad_type;
@@ -4656,7 +4657,7 @@ void GDScriptAnalyzer::reduce_identifier(GDScriptParser::IdentifierNode *p_ident
 			result.kind = GDScriptParser::DataType::NATIVE;
 			result.builtin_type = Variant::OBJECT;
 			result.native_type = SNAME("Node");
-			if (ResourceLoader::get_resource_type(autoload.path) == "GDScript") {
+			if (is_gdscript_path(autoload.path)) {
 				Ref<GDScriptParserRef> single_parser = parser->get_depended_parser_for(autoload.path);
 				if (single_parser.is_valid()) {
 					Error err = single_parser->raise_status(GDScriptParserRef::INHERITANCE_SOLVED);
@@ -5974,28 +5975,17 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
 	}
 
 	if (p_base_type.kind == GDScriptParser::DataType::BUILTIN) {
-		// Construct a base type to get methods.
-		Callable::CallError err;
-		Variant dummy;
-		Variant::construct(p_base_type.builtin_type, dummy, nullptr, 0, err);
-		if (err.error != Callable::CallError::CALL_OK) {
-			ERR_FAIL_V_MSG(false, "Could not construct base Variant type.");
-		}
-		List<MethodInfo> methods;
-		dummy.get_method_list(&methods);
-
-		for (const MethodInfo &E : methods) {
-			if (E.name == p_function) {
-				function_signature_from_info(E, r_return_type, r_par_types, r_default_arg_count, r_method_flags, p_source);
-				// Cannot use non-const methods on enums.
-				if (!r_method_flags.has_flag(METHOD_FLAG_STATIC) && was_enum && !(E.flags & METHOD_FLAG_CONST)) {
-					push_error(vformat(R"*(Cannot call non-const Dictionary function "%s()" on enum "%s".)*", p_function, p_base_type.enum_type), p_source);
-				}
-				return true;
-			}
+		if (!Variant::has_builtin_method(p_base_type.builtin_type, p_function)) {
+			return false;
 		}
 
-		return false;
+		const MethodInfo info = Variant::get_builtin_method_info(p_base_type.builtin_type, p_function);
+		function_signature_from_info(info, r_return_type, r_par_types, r_default_arg_count, r_method_flags, p_source);
+		// Cannot use non-const methods on enums.
+		if (!r_method_flags.has_flag(METHOD_FLAG_STATIC) && was_enum && !(info.flags & METHOD_FLAG_CONST)) {
+			push_error(vformat(R"*(Cannot call non-const Dictionary function "%s()" on enum "%s".)*", p_function, p_base_type.enum_type), p_source);
+		}
+		return true;
 	}
 
 	StringName base_native = p_base_type.native_type;
@@ -6187,16 +6177,8 @@ void GDScriptAnalyzer::is_shadowing(GDScriptParser::IdentifierNode *p_identifier
 	const StringName &name = p_identifier->name;
 
 	{
-		List<MethodInfo> gdscript_funcs;
-		GDScriptLanguage::get_singleton()->get_public_functions(&gdscript_funcs);
-
-		for (MethodInfo &info : gdscript_funcs) {
-			if (info.name == name) {
-				parser->push_warning(p_identifier, GDScriptWarning::SHADOWED_GLOBAL_IDENTIFIER, p_context, name, "built-in function");
-				return;
-			}
-		}
-		if (Variant::has_utility_function(name)) {
+		// The names of GDScriptLanguage::get_public_functions(), whose list is too slow to build for every declaration.
+		if (GDScriptUtilityFunctions::function_exists(name) || name == SNAME("preload") || name == SNAME("assert") || Variant::has_utility_function(name)) {
 			parser->push_warning(p_identifier, GDScriptWarning::SHADOWED_GLOBAL_IDENTIFIER, p_context, name, "built-in function");
 			return;
 		} else if (class_exists(name)) {

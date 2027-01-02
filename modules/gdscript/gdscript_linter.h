@@ -44,14 +44,7 @@
  * Especially expensive warnings should be implemented through this pass.
  */
 class GDScriptLinter final {
-	using CallbackWithValidation = void(const GDScriptParser::Node *, GDScriptParser &);
-
 	GDScriptParser *const tree;
-	static CallbackWithValidation *const checks[];
-
-public:
-	template <typename T>
-	using Callback = void(const T *, GDScriptParser &);
 
 public:
 	Error lint();

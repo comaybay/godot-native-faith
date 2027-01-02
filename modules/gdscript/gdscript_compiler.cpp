@@ -446,7 +446,7 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
 							res = Ref<GDScript>(main_script);
 						} else {
 							String global_class_path = ScriptServer::get_global_class_path(identifier);
-							if (ResourceLoader::get_resource_type(global_class_path) == "GDScript") {
+							if (global_class_path.has_extension(GDScriptLanguage::get_singleton()->get_extension())) {
 								Error err = OK;
 								// Should not need to pass p_owner since analyzer will already have done it.
 								res = GDScriptCache::get_shallow_script(global_class_path, err);

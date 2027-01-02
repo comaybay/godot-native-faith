@@ -50,6 +50,11 @@ class FileAccessWindows : public FileAccess {
 	void _close();
 
 	static HashSet<String> invalid_files;
+#ifdef TOOLS_ENABLED
+	// Folders open_internal() found stored with the case they were asked for.
+	static HashSet<String> case_checked_folders;
+	static BinaryMutex case_checked_folders_mutex;
+#endif
 
 public:
 	static bool is_path_invalid(const String &p_path);

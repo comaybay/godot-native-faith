@@ -58,6 +58,7 @@ private:
 	Status status = EMPTY;
 	Error result = OK;
 	String path;
+	String remapped_path;
 	uint32_t source_hash = 0;
 	bool clearing = false;
 	bool abandoned = false;
