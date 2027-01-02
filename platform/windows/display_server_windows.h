@@ -403,6 +403,8 @@ class DisplayServerWindows : public DisplayServer {
 
 #ifdef SDL_ENABLED
 	JoypadSDL *joypad_sdl = nullptr;
+	bool joypad_init_attempted = false;
+	void _initialize_joypads();
 #endif
 	HHOOK mouse_monitor = nullptr;
 	List<DisplayServerEnums::WindowID> popup_list;

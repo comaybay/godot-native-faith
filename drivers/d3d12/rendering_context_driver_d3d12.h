@@ -110,6 +110,9 @@ public:
 #endif
 	};
 
+	// One-shot main-thread work supplied by the display server for its first device.
+	Callable device_creation_callback;
+
 	HMODULE lib_d3d12 = nullptr;
 	HMODULE lib_dxgi = nullptr;
 #ifdef DCOMP_ENABLED

@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "drivers/d3d12/d3d12_hooks.h"
 #include "drivers/d3d12/rendering_context_driver_d3d12.h"
@@ -39,6 +40,8 @@
 #include <drivers/d3d12/godot_d3d12ma.h>
 #include <drivers/d3d12/godot_nir.h>
 #include <dxgi1_6.h>
+
+#include <utility>
 
 #if !defined(_MSC_VER)
 #include <thirdparty/directx_headers/include/dxguids/dxguids.h>
@@ -6290,8 +6293,23 @@ Error RenderingDeviceDriverD3D12::_initialize_device() {
 	}
 
 	ID3D12DeviceFactory *device_factory = context_driver->device_factory_get();
+	const Callable callback = std::exchange(context_driver->device_creation_callback, Callable());
 	if (device_factory != nullptr) {
-		res = device_factory->CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
+		auto create_device = [&]() {
+			res = device_factory->CreateDevice(adapter.Get(), requested_feature_level, IID_PPV_ARGS(device.GetAddressOf()));
+		};
+		WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+		if (!callback.is_null() && !D3D12Hooks::get_singleton() && pool->get_thread_count() > 0) {
+			// Only the device factory runs off-thread. Keep window, input and XR calls on the main thread.
+			const WorkerThreadPool::TaskID task = pool->add_native_task([](void *p_data) {
+				(*static_cast<decltype(create_device) *>(p_data))();
+			},
+					&create_device, true, "D3D12CreateDevice");
+			callback.call();
+			pool->wait_for_task_completion(task);
+		} else {
+			create_device();
+		}
 	} else {
 		PFN_D3D12_CREATE_DEVICE d3d_D3D12CreateDevice = (PFN_D3D12_CREATE_DEVICE)(void *)GetProcAddress(context_driver->lib_d3d12, "D3D12CreateDevice");
 		ERR_FAIL_NULL_V(d3d_D3D12CreateDevice, ERR_CANT_CREATE);

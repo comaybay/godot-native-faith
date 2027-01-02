@@ -7983,6 +7983,22 @@ void DisplayServerWindows::tablet_set_current_driver(const String &p_driver) {
 	}
 }
 
+#ifdef SDL_ENABLED
+void DisplayServerWindows::_initialize_joypads() {
+	// A failed graphics driver can fall back to another one after SDL has already run.
+	if (joypad_init_attempted) {
+		return;
+	}
+	joypad_init_attempted = true;
+	joypad_sdl = memnew(JoypadSDL);
+	if (joypad_sdl->initialize() != OK) {
+		ERR_PRINT("Couldn't initialize SDL joypad input driver.");
+		memdelete(joypad_sdl);
+		joypad_sdl = nullptr;
+	}
+}
+#endif
+
 DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error) {
 	KeyMappingWindows::initialize();
 
@@ -8267,7 +8283,12 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 #endif
 #ifdef D3D12_ENABLED
 		if (tested_rendering_driver == "d3d12") {
-			rendering_context = memnew(RenderingContextDriverD3D12);
+			RenderingContextDriverD3D12 *d3d12_context = memnew(RenderingContextDriverD3D12);
+#ifdef SDL_ENABLED
+			// SDL_Init must run on the main thread, but controller discovery can overlap device creation.
+			d3d12_context->device_creation_callback = callable_mp(this, &DisplayServerWindows::_initialize_joypads);
+#endif
+			rendering_context = d3d12_context;
 			tested_drivers.set_flag(DRIVER_ID_RD_D3D12);
 		}
 #endif
@@ -8522,12 +8543,7 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 	window_set_vsync_mode(p_vsync_mode, DisplayServerEnums::MAIN_WINDOW_ID);
 
 #ifdef SDL_ENABLED
-	joypad_sdl = memnew(JoypadSDL);
-	if (joypad_sdl->initialize() != OK) {
-		ERR_PRINT("Couldn't initialize SDL joypad input driver.");
-		memdelete(joypad_sdl);
-		joypad_sdl = nullptr;
-	}
+	_initialize_joypads();
 #endif
 
 	for (int i = 0; i < DisplayServerEnums::WINDOW_FLAG_MAX; i++) {
